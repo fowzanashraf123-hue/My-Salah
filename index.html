@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My Salah</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0f7a68">
+<meta name="claude:search" content="A daily salah attendance tracker for fard and sunnah prayers. Tick each prayer, see your streak and the last two weeks. Also a prayer or namaz tracker.">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef3f6;--card:#fff;--ink:#14283a;--mute:#566b7d;--line:#d3dee6;--on:#0f7a68;--onink:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d1b2a;--card:#152738;--ink:#e8f0f6;--mute:#9db2c4;--line:#294056;--on:#3fc1a5;--onink:#06231d;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0d1b2a;--card:#152738;--ink:#e8f0f6;--mute:#9db2c4;--line:#294056;--on:#3fc1a5;--onink:#06231d;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:1.25rem 1rem 2rem}
+h1,h2{font-family:Fraunces,Georgia,serif;margin:0}
+h1{font-size:2rem}select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.4rem;min-width:0;flex:1}[hidden]{display:none!important}h2{font-size:1.15rem;margin:1.5rem 0 .5rem}
+p{margin:.25rem 0;color:var(--mute)}
+.row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.6rem .75rem;margin-bottom:.5rem}
+.row b{flex:1;min-width:6rem}
+button{font:inherit;color:var(--ink);background:none;border:1px solid var(--line);border-radius:99px;padding:.45rem .8rem;min-height:2.5rem;cursor:pointer}
+button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--onink);font-weight:600}
+button:disabled{opacity:.5}
+button:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+#grid{display:grid;grid-template-columns:repeat(7,1fr);gap:.35rem}
+#grid button{border-radius:10px;padding:.3rem 0;font-size:.85rem;line-height:1.2}
+#grid button[aria-current=date]{outline:2px solid var(--ink)}
+</style></head><body><main>
+<h1>My Salah</h1>
+<p id="date"></p><p id="sum"></p><p id="note" role="status">Loading your record…</p>
+<h2>Fard and sunnah</h2><div id="fard"></div>
+<h2>Extra prayers</h2><div id="extra"></div>
+<h2>Past 30 days</h2><div id="past" style="overflow-x:auto"></div>
+</main>
+<script>
+const F=[["Fajr",[["fs","2 Sunnah before"],["f","Fard"]]],["Zuhr",[["ds","4 Sunnah before"],["d","Fard"],["da","2 Sunnah after"]]],["Asr",[["a","Fard"]]],["Maghrib",[["m","Fard"],["ma","2 Sunnah after"]]],["Isha",[["i","Fard"],["ia","2 Sunnah after"]]]];
+const E=[["Witr",[["w","Prayed"]]],["Duha",[["du","Prayed"]]],["Tahajjud",[["t","Prayed"]]]];
+const FARD=["f","d","a","m","i"],$=id=>document.getElementById(id);
+const key=d=>"d"+d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const ago=n=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-n);return d};
+let who="Me";const slot=()=>who==="Me"?"salah":"salah:"+who;
+let data={},sel=null,ready=false,col=null,queue=Promise.resolve();
+const count=k=>FARD.filter(x=>data[k]&&data[k][x]).length;
+function el(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.appendChild(e);return e}
+function render(){
+  showPast();
+  const day=sel||new Date(),k=key(day);
+  $("date").textContent=(sel?"":"Today, ")+day.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"});
+  $("sum").textContent=count(k)+" of 5 fard done.";
+  for(const [box,list] of [["fard",F],["extra",E]]){
+    $(box).textContent="";
+    for(const [name,items] of list){
+      const r=el("div","",$(box));r.className="row";el("b",name,r);
+      for(const [id,label] of items){
+        const b=el("button",label,r);
+        b.setAttribute("aria-pressed",!!(data[k]&&data[k][id]));
+        b.setAttribute("aria-label",name+" "+label);
+        b.disabled=!ready;b.onclick=()=>toggle(k,id);
+      }
+    }
+  }
+}
+function showPast(){
+  const box=$("past");box.textContent="";
+  const table=el("table","",box);table.style.cssText="width:100%;text-align:center;font-size:.85rem;border-spacing:0 .35rem";
+  const head=el("tr","",table);["Date","Fajr","Zuhr","Asr","Magh","Isha","Sunnah"].forEach(t=>el("th",t,head));
+  for(let i=1;i<=30;i++){
+    const day=ago(i),x=data[key(day)]||{},tr=el("tr","",table);
+    el("td",day.toLocaleDateString("en-GB",{day:"numeric",month:"short"}),tr);
+    FARD.forEach(id=>el("td",x[id]?"✓":"–",tr));
+    el("td",["fs","ds","da","ma","ia"].filter(id=>x[id]).length+"/5",tr);
+  }
+}
+function toggle(k,id){
+  data[k]={...data[k],[id]:!(data[k]&&data[k][id])};render();
+  const s=slot(),snap=JSON.stringify(data);
+  queue=queue.then(async()=>{
+    if(col)await col.doc(k).set(data[k]);
+    else localStorage.setItem(s,snap);
+  }).catch(()=>{$("note").textContent="That tick was not saved. Check your connection and tap it again."});
+}
+function load(){data={};try{data=JSON.parse(localStorage.getItem(slot()))||{}}catch(e){}sel=null;render()}
+function local(){col=null;ready=true;$("note").textContent="Saved on this device only.";load()}
+render();
+let today=key(new Date());
+function newDay(){const t=key(new Date());if(t!==today){today=t;sel=null;render()}}
+setInterval(newDay,30000);document.addEventListener("visibilitychange",newDay);
+(async()=>{
+  if(!window.claude||!claude.use)return local();
+  const [db,user]=await Promise.all([claude.use("db"),claude.use("user")]);
+  const uid=user&&await user.id();
+  if(!db||!uid)return local();
+  col=db.collection("data/users/"+uid);
+  col.onSnapshot(q=>{
+    if(!ready&&q.metadata&&q.metadata.fromCache)return;
+    q.docs.forEach(d=>data[d.id]=d.data());
+    ready=true;$("note").textContent="";render();
+  },()=>{$("note").textContent="Your record could not load. Reopen the page to try again."});
+})().catch(()=>{$("note").textContent="Your record could not load. Reopen the page to try again."});
+</script><script>if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js");</script>
+</body></html>
